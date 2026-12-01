@@ -1,0 +1,36 @@
+/vendor/
+/node_modules/
+npm-debug.log
+yarn-error.log
+Homestead.json
+Homestead.yaml
+public/storage
+public/hot
+public/images
+/storage/*.key
+/storage/app/firebase/*.json
+.phpunit.result.cache
+.env.backup
+docker-compose.override.yml
+/.idea
+/.vscode
+/storage/app/public/
+/storage/app/public/*
+# Environment
+.env
+
+# Laravel
+
+!/storage/app/public/.gitignore
+
+
+/storage/logs
+/storage/framework
+/storage/framework/cache
+/storage/framework/sessions
+/storage/framework/views
+
+error_log
+public/error_log
+/socket-server/node_modules
+/app/Http/Controllers/Admin/NotificationController.php

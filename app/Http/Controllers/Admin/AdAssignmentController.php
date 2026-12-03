@@ -10,7 +10,8 @@ use App\Models\Video;
 use Exception;
 use Illuminate\Http\Request;
 use Validator;
-
+ 
+ 
 class AdAssignmentController extends Controller
 {
     public function index()

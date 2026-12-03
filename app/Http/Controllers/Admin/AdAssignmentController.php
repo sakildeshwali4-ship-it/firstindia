@@ -10,8 +10,7 @@ use App\Models\Video;
 use Exception;
 use Illuminate\Http\Request;
 use Validator;
- 
- 
+
 class AdAssignmentController extends Controller
 {
     public function index()
@@ -22,7 +21,7 @@ class AdAssignmentController extends Controller
             return response()->json(array('status' => 400, 'errors' => $e->getMessage()));
         }
     }
-        
+
     public function data(Request $request)
     {
         try {

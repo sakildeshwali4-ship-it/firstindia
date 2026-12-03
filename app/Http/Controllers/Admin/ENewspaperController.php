@@ -6,11 +6,8 @@ use App\Models\ENewspaper;
 use Illuminate\Http\Request;
 use Validator;
 use Exception;
-use Illuminate\Support\Facades\Storage;
-use App\Jobs\SendENewsNotificationJob; 
-use App\Jobs\SendGlobalPushJob; 
+use App\Helpers\FcmHelper;
 use Carbon\Carbon;
-use App\Models\Users;
 use Illuminate\Support\Facades\Log;
 use DB;
 
@@ -121,51 +118,20 @@ class ENewspaperController extends Controller
                 'status'          => $request->status ?? 1,
             ]);
 	   
-       if($request->type =="english" || $request->type =="English"){
-
-        Log::info("ENews Constroller start");
-		$formattedDate = Carbon::parse($request->date)->format('d F Y');
-
-            $title = "Today’s Newspaper is Live";
-            $body  = "Hindi & English E-Newspapers are now available on First India Plus";
-            // SendGlobalPushJob::dispatch(
-            //         $title ,
-            //         $body
-            //     );
-            SendENewsNotificationJob::dispatch(
-                $title,
-                $body,
-                [
+       if($request->type =="english" || $request->type =="English"){ 
+                $formattedDate = Carbon::parse($request->date)->format('d F Y'); 
+                $title = "Today’s Newspaper is Live";
+                $body  = "Hindi & English E-Newspapers are now available on First India Plus"; 
+                $sent = FcmHelper::sendToTopic('firstindia_all_users', $title, $body, [
                     'type' => 'enews',
-                    'date' => $formattedDate
-                ]
-            )->onQueue('enews');
+                    'date' => $formattedDate,
+                ]); 
 
-       }
-
-       //Log::info("ENews Constroller end");      
-	 
-
-            //$testUserIds = [83624, 3552, 3]; // yaha apne 3-4 users ki ID dalo
-
-		
-
-		//$allTokens = Users::whereIn('id', $testUserIds)->whereNotNull('device_token')
-    //->pluck('device_token')
-    //->toArray();
-
-//$chunkSize = 300; // 300 per job – best balance
-
-//foreach (array_chunk($allTokens, $chunkSize) as $chunk) {
-  //  SendENewsNotificationJob::dispatch(
-    //    $title,
-      //  $body,
-        //['type' => 'enews'],
-        //$chunk
-    //)->onQueue('enews');
-//}
-
-
+                Log::info('FCM Notification Response', [
+                    'topic' => 'firstindia_all_users',
+                    'sent' => $sent,
+                ]);
+        } 
 
             
             return response()->json([
@@ -174,7 +140,6 @@ class ENewspaperController extends Controller
             ]);
 
         } catch (Exception $e) {
-            dd($e->getMessage());
             return response()->json([
                 'status' => 400,
                 'errors' => $e->getMessage()

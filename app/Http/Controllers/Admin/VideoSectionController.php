@@ -154,10 +154,22 @@ class VideoSectionController extends Controller
 
                 for ($i = 0; $i < count($data); $i++) {
 
-                    $Multipal_Ids = explode(",", $data[$i]['video_id']);
-					$videoIds = $data[$i]['video_id'];
-					$data[$i]['video_list'] = "";
-                    if ($data[$i]['video_type'] == 1) {
+                    $Multipal_Ids = array_values(array_filter(
+                        array_map('trim', explode(',', (string) $data[$i]['video_id'])),
+                        function ($id) { return ctype_digit($id) && (int) $id > 0; }
+                    ));
+                    $videoIds = implode(',', $Multipal_Ids);
+                    $videos = collect();
+                    $data[$i]['video_list'] = "";
+                    // Avoid generating FIELD(id, ) for sections emptied by deletion.
+                    if (empty($Multipal_Ids)) {
+                        continue;
+                    }
+                    if ($data[$i]['video_type'] == 0) {
+                        $videos = WebSeries::select('id', 'title as name')
+                            ->whereIn('id', $Multipal_Ids)
+                            ->orderByRaw("FIELD(id, $videoIds)")->get();
+                    } else if ($data[$i]['video_type'] == 1) {
                         if($data[$i]['type_id'] == 15) {
                             $videos = Video::select('id', 'name')->whereIn('id', $Multipal_Ids)->orderByRaw("FIELD(id, $videoIds)")->get();
                         } else {
@@ -284,16 +296,35 @@ class VideoSectionController extends Controller
 					}
 				}
                
+                // Older deletions may have left empty sections or stale video IDs.
+                $data = $data->filter(function ($section) {
+                    $isVideoSection = $section->video_type == 1 ||
+                        ($section->video_type == 5 && $section->upcoming_type == 1);
+                    return !$isVideoSection || $section->video_list !== '';
+                })->values();
+
                 return response()->json(array('status' => 200, 'success' => 'Data Get Successfully', 'result' => $data));
             } else if ($request->is_home_screen == 2) {
                 $data = App_Section::where('is_home_screen', 2)->with('type')->where('type_id', $request->type_id)->orderBy('position')->get();
 
                 for ($i = 0; $i < count($data); $i++) {
 
-                    $Multipal_Ids = explode(",", $data[$i]['video_id']);
-					$videoIds = $data[$i]['video_id'];
-					$data[$i]['video_list'] = "";
-                    if ($data[$i]['video_type'] == 1) {
+                    $Multipal_Ids = array_values(array_filter(
+                        array_map('trim', explode(',', (string) $data[$i]['video_id'])),
+                        function ($id) { return ctype_digit($id) && (int) $id > 0; }
+                    ));
+                    $videoIds = implode(',', $Multipal_Ids);
+                    $videos = collect();
+                    $data[$i]['video_list'] = "";
+                    // Avoid generating FIELD(id, ) for sections emptied by deletion.
+                    if (empty($Multipal_Ids)) {
+                        continue;
+                    }
+                    if ($data[$i]['video_type'] == 0) {
+                        $videos = WebSeries::select('id', 'title as name')
+                            ->whereIn('id', $Multipal_Ids)
+                            ->orderByRaw("FIELD(id, $videoIds)")->get();
+                    } else if ($data[$i]['video_type'] == 1) {
 
                         $videos = Video::select('id', 'name')->whereIn('id', $Multipal_Ids)->where('type_id', $data[$i]['type_id'])->orderByRaw("FIELD(id, $videoIds)")->get();
 
@@ -418,6 +449,13 @@ class VideoSectionController extends Controller
 					}
 
                 }
+
+                // Older deletions may have left empty sections or stale video IDs.
+                $data = $data->filter(function ($section) {
+                    $isVideoSection = $section->video_type == 1 ||
+                        ($section->video_type == 5 && $section->upcoming_type == 1);
+                    return !$isVideoSection || $section->video_list !== '';
+                })->values();
 
                 return response()->json(array('status' => 200, 'success' => 'Data Get Successfully', 'result' => $data));
             }

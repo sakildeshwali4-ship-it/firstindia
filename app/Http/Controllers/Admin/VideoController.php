@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\App_Section;
+use App\Models\Banner;
 use App\Models\Cast;
 use App\Models\Category;
 use App\Models\Channel;
@@ -707,36 +708,92 @@ class VideoController extends Controller
     {
         try {
             $video = Video::where('id', $id)->first();
-            $App_Section = App_Section::whereRaw("find_in_set('" . $video->id . "',app_section.video_id)")->first();
-            $Channel_Section = Channel_Section::whereRaw("find_in_set('" . $video->id . "',channel_section.video_id)")->first();
-            //dd($App_Section);
-            /*if (!is_null($App_Section)) {
-                return back()->with('error', "This Video is used on some other table so you can not remove it.");
-            } elseif (!is_null($Channel_Section)) {
-                return back()->with('error', "This Video is used on some other table so you can not remove it.");
-            } else {*/
-                if ($video->delete()) {
-
-                    deleteImageToFolder($this->folder_video, $video->thumbnail);
-                    deleteImageToFolder($this->folder_video, $video->landscape);
-
-                    deleteImageToFolder($this->folder_video, $video->video_320);
-                    deleteImageToFolder($this->folder_video, $video->video_480);
-                    deleteImageToFolder($this->folder_video, $video->video_720);
-                    deleteImageToFolder($this->folder_video, $video->video_1080);
-
-                    deleteImageToFolder($this->folder_video, $video->trailer_url);
-
-                    deleteImageToFolder($this->folder_video, $video->subtitle_1);
-                    deleteImageToFolder($this->folder_video, $video->subtitle_2);
-                    deleteImageToFolder($this->folder_video, $video->subtitle_3);
-
-                    return redirect()->route('video')->with('success', __('Label.Data Delete Successfully'));
-                }
-           // }
+            if (!$video) {
+                return redirect()->route('video')->with('error', __('Label.Data Not Found'));
+            }
+            if ($this->deleteVideoRecord($video)) {
+                return redirect()->route('video')->with('success', __('Label.Data Delete Successfully'));
+            }
         } catch (Exception $e) {
             return response()->json(array('status' => 400, 'errors' => $e->getMessage()));
         }
+    }
+
+    public function deleteSelected(Request $request)
+    {
+        $validated = $request->validate([
+            'video_ids' => ['required', 'array', 'min:1'],
+            'video_ids.*' => ['required', 'integer', 'distinct'],
+        ]);
+        $listingFilters = array_filter($request->only(['input_search', 'input_type', 'page']), function ($value) {
+            return $value !== null && $value !== '';
+        });
+
+        $deletedCount = 0;
+        foreach ($validated['video_ids'] as $id) {
+            // Restrict bulk deletion to regular videos shown in this listing.
+            $video = Video::where('id', $id)->where('video_type', '!=', 5)->first();
+            if ($video && $this->deleteVideoRecord($video)) {
+                $deletedCount++;
+            }
+        }
+
+        if ($deletedCount === 0) {
+            return redirect()->route('video', $listingFilters)->with('error', __('Label.Data Not Found'));
+        }
+
+        return redirect()->route('video', $listingFilters)->with('success', $deletedCount . ' video(s) deleted successfully.');
+    }
+
+    private function deleteVideoRecord(Video $video)
+    {
+        DB::transaction(function () use ($video) {
+            // These tables also contain shows and web series with overlapping IDs.
+            Banner::where('video_id', $video->id)
+                ->where(function ($query) {
+                    $query->where('video_type', 1)
+                        ->orWhere(function ($upcoming) {
+                            $upcoming->where('video_type', 5)->where('upcoming_type', 1);
+                        });
+                })->delete();
+
+            foreach ([App_Section::class, Channel_Section::class] as $model) {
+                $query = $model::whereRaw('FIND_IN_SET(?, video_id)', [$video->id]);
+                $query->where(function ($query) use ($model) {
+                    $query->where('video_type', 1);
+                    if ($model === App_Section::class) {
+                        $query->orWhere(function ($upcoming) {
+                            $upcoming->where('video_type', 5)->where('upcoming_type', 1);
+                        });
+                    }
+                });
+
+                foreach ($query->lockForUpdate()->get() as $section) {
+                    $ids = array_filter(explode(',', $section->video_id), function ($id) use ($video) {
+                        return trim($id) !== '' && trim($id) !== (string) $video->id;
+                    });
+                    if (empty($ids)) {
+                        if (!$section->delete()) {
+                            throw new Exception('Unable to delete the empty section.');
+                        }
+                    } else {
+                        $section->video_id = implode(',', $ids);
+                        $section->saveOrFail();
+                    }
+                }
+            }
+
+            // category_id belongs to the video, so deleting it also removes category membership.
+            if (!$video->delete()) {
+                throw new Exception('Unable to delete the video.');
+            }
+        });
+
+        foreach (['thumbnail', 'landscape', 'video_320', 'video_480', 'video_720', 'video_1080', 'trailer_url', 'subtitle_1', 'subtitle_2', 'subtitle_3'] as $field) {
+            deleteImageToFolder($this->folder_video, $video->{$field});
+        }
+
+        return true;
     }
 
     public function saveChunk()

@@ -1,132 +1,140 @@
 <?php
-
 namespace App\Helpers;
 
-use Google\Auth\Credentials\ServiceAccountCredentials;
-use Google\Auth\HttpHandler\HttpHandlerFactory;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class FcmHelper
 {
+    /**
+     * Get Firebase OAuth access token without google/auth package.
+     */
     private static function auth(): array
     {
         return Cache::remember('fcm_auth_token', 3500, function () {
 
+            $serviceAccountPath = storage_path('app/firebase.json');
+
+            if (!file_exists($serviceAccountPath)) {
+                throw new \Exception('Firebase service account file not found.');
+            }
+
             $serviceAccount = json_decode(
-                file_get_contents(storage_path('app/firebase.json')),
+                file_get_contents($serviceAccountPath),
                 true
             );
 
-            $credentials = new ServiceAccountCredentials(
-                'https://www.googleapis.com/auth/firebase.messaging',
-                $serviceAccount
+            if (
+                empty($serviceAccount['client_email']) ||
+                empty($serviceAccount['private_key']) ||
+                empty($serviceAccount['project_id'])
+            ) {
+                throw new \Exception('Invalid Firebase service account JSON.');
+            }
+
+            $now = time();
+
+            // JWT Header
+            $header = self::base64UrlEncode(
+                json_encode([
+                    'alg' => 'RS256',
+                    'typ' => 'JWT',
+                ])
             );
 
-            $token = $credentials->fetchAuthToken(
-                HttpHandlerFactory::build()
+            // JWT Payload
+            $payload = self::base64UrlEncode(
+                json_encode([
+                    'iss' => $serviceAccount['client_email'],
+                    'scope' => 'https://www.googleapis.com/auth/firebase.messaging',
+                    'aud' => 'https://oauth2.googleapis.com/token',
+                    'iat' => $now,
+                    'exp' => $now + 3600,
+                ])
             );
 
-            if (empty($token['access_token'])) {
-                Log::error('FCM Auth Token Failed');
-                throw new \Exception('FCM auth failed');
+            $unsignedToken = $header . '.' . $payload;
+
+            // Sign JWT using Firebase private key
+            $privateKey = openssl_pkey_get_private(
+                $serviceAccount['private_key']
+            );
+
+            if (!$privateKey) {
+                throw new \Exception('Unable to load Firebase private key.');
+            }
+
+            $signature = '';
+
+            $success = openssl_sign(
+                $unsignedToken,
+                $signature,
+                $privateKey,
+                OPENSSL_ALGO_SHA256
+            );
+
+            if (!$success) {
+                throw new \Exception('Unable to sign Firebase JWT.');
+            }
+
+            $jwt = $unsignedToken . '.' . self::base64UrlEncode($signature);
+
+            // Exchange JWT for Google OAuth access token
+            $ch = curl_init('https://oauth2.googleapis.com/token');
+
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_HTTPHEADER => [
+                    'Content-Type: application/x-www-form-urlencoded',
+                ],
+                CURLOPT_POSTFIELDS => http_build_query([
+                    'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                    'assertion' => $jwt,
+                ]),
+            ]);
+
+            $response = curl_exec($ch);
+
+            if ($response === false) {
+                $error = curl_error($ch);
+                curl_close($ch);
+
+                throw new \Exception(
+                    'Google OAuth request failed: ' . $error
+                );
+            }
+
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+            curl_close($ch);
+
+            $token = json_decode($response, true);
+
+            if (
+                $httpCode !== 200 ||
+                empty($token['access_token'])
+            ) {
+                Log::error('FCM Auth Token Failed', [
+                    'http_code' => $httpCode,
+                    'response' => $response,
+                ]);
+
+                throw new \Exception(
+                    'FCM authentication failed.'
+                );
             }
 
             return [
                 'access_token' => $token['access_token'],
-                'project_id'   => $serviceAccount['project_id'],
+                'project_id' => $serviceAccount['project_id'],
             ];
         });
     }
 
     /**
-     * SEND PUSH (ANDROID + IOS)
+     * Send notification to FCM topic.
      */
-    public static function send(
-        string $fcmToken,
-        string $title,
-        string $message,
-        array $data = []
-    ): bool {
-
-        $auth = self::auth();
-        $projectId = $auth['project_id'];
-
-        $payload = [
-            "message" => [
-                "token" => 'eDuiWVIoVEsxsTHN1um3G-:APA91bHvQG5MQ_DzsIYAjWB29WLOm4FQeUtWtzUjlwwocv9hqrnTF9u6nEmOCgacDuE3Oo3HLso4Sy73z9ur4P7Ld4oVkQxhOKrJ4IBFxTmDkN2p4P5G3oM',
-
-                "notification" => [
-                    "title" => $title,
-                    "body"  => $message,
-                ],
-
-                // 🔹 iOS APNs config
-                "apns" => [
-                    "headers" => [
-                        "apns-push-type" => "alert",
-                        "apns-priority"  => "10",
-                    ],
-                    "payload" => [
-                        "aps" => [
-                            "alert" => [
-                                "title" => $title,
-                                "body"  => $message,
-                            ],
-                            "sound" => "default",
-                            "badge" => 1,
-                        ],
-                    ],
-                ],
-
-                // 🔹 Android
-                "android" => [
-                    "priority" => "high",
-                    "notification" => [
-                        "sound" => "default",
-                    ],
-                ],
-
-                // 🔹 DATA (string only)
-                "data" => array_map('strval', array_merge($data, [
-                    "click_action" => "FLUTTER_NOTIFICATION_CLICK"
-                ])),
-            ]
-        ];
-
-        $ch = curl_init("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send");
-
-        Log::info('FCM RESPONSE', [ 
-            'URL+++++++++++++++++' => $ch
-        ]);
-        
-        Log::info('FCM access_token', [ 
-            'URL+++++++++++++++++' => $auth['access_token']
-        ]);
-
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTPHEADER => [
-                "Authorization: Bearer {$auth['access_token']}",
-                "Content-Type: application/json",
-            ],
-            CURLOPT_POSTFIELDS => json_encode($payload),
-        ]);
-
-        $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        Log::info('FCM RESPONSE', [
-            'http' => $httpCode,
-            'response' => $response
-        ]);
-
-        return $httpCode === 200;
-    }
-
-
     public static function sendToTopic(
         string $topic,
         string $title,
@@ -134,147 +142,134 @@ class FcmHelper
         array $data = []
     ): bool {
 
-        $auth = self::auth();
-        $projectId = $auth['project_id'];
- 
-        $label = 'push_' . $topic . '_' . now()->format('Ymd_His');
-
-        $payload = [
-            "message" => [
-                "topic" => $topic,
-
-                "notification" => [
-                    "title" => $title,
-                    "body"  => $message,
-                ],
- 
-                "fcm_options" => [
-                    "analytics_label" => $label
-                ],
-
-                "apns" => [
-                    "headers" => [
-                        "apns-push-type" => "alert",
-                        "apns-priority"  => "10",
-                    ],
-                    "payload" => [
-                        "aps" => [
-                            "alert" => [
-                                "title" => $title,
-                                "body"  => $message,
-                            ],
-                            "sound" => "default",
-                            "badge" => 1,
-                        ],
-                    ],
-                ],
-
-                "android" => [
-                    "priority" => "high",
-                    "notification" => [
-                        "sound" => "default",
-                    ],
-                ],
-
-                "data" => array_map('strval', array_merge($data, [
-                    "click_action" => "FLUTTER_NOTIFICATION_CLICK"
-                ])),
-            ]
-        ];
-
-        $ch = curl_init("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send");
-
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTPHEADER => [
-                "Authorization: Bearer {$auth['access_token']}",
-                "Content-Type: application/json",
-            ],
-            CURLOPT_POSTFIELDS => json_encode($payload),
-        ]);
-
-        $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        Log::info('FCM TOPIC RESPONSE', [
-            'topic' => $topic,
-            'label' => $label, // ✅ useful for searching in Firebase reports
-            'http'  => $httpCode,
-            'resp'  => $response,
-        ]);
-
-        return $httpCode === 200;
-}
-
-    public static function sendToTopicOLD02_04_2026(string $topic, string $title, string $message, array $data = []): bool {
+        try {
 
             $auth = self::auth();
+
             $projectId = $auth['project_id'];
+
             $label = 'push_' . $topic . '_' . now()->format('Ymd_His');
 
             $payload = [
-                "message" => [
-                    "topic" => $topic,
+                'message' => [
 
-                    "notification" => [
-                        "title" => $title,
-                        "body"  => $message,
+                    // Topic name
+                    'topic' => $topic,
+
+                    // Notification
+                    'notification' => [
+                        'title' => $title,
+                        'body' => $message,
                     ],
 
-                    "apns" => [
-                        "headers" => [
-                            "apns-push-type" => "alert",
-                            "apns-priority"  => "10",
+                    // Analytics
+                    'fcm_options' => [
+                        'analytics_label' => $label,
+                    ],
+
+                    // Android
+                    'android' => [
+                        'priority' => 'high',
+                        'notification' => [
+                            'sound' => 'default',
                         ],
-                        "payload" => [
-                            "aps" => [
-                                "alert" => [
-                                    "title" => $title,
-                                    "body"  => $message,
+                    ],
+
+                    // iOS
+                    'apns' => [
+                        'headers' => [
+                            'apns-push-type' => 'alert',
+                            'apns-priority' => '10',
+                        ],
+                        'payload' => [
+                            'aps' => [
+                                'alert' => [
+                                    'title' => $title,
+                                    'body' => $message,
                                 ],
-                                "sound" => "default",
-                                "badge" => 1,
+                                'sound' => 'default',
+                                'badge' => 1,
                             ],
                         ],
                     ],
 
-                    "android" => [
-                        "priority" => "high",
-                        "notification" => [
-                            "sound" => "default",
-                        ],
-                    ],
-
-                    "data" => array_map('strval', array_merge($data, [
-                        "click_action" => "FLUTTER_NOTIFICATION_CLICK"
-                    ])),
-                ]
+                    // Custom data
+                    'data' => array_map(
+                        'strval',
+                        array_merge($data, [
+                            'click_action' => 'FLUTTER_NOTIFICATION_CLICK',
+                        ])
+                    ),
+                ],
             ];
 
-            $ch = curl_init("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send");
+            $url = "https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send";
+
+            $ch = curl_init($url);
 
             curl_setopt_array($ch, [
                 CURLOPT_POST => true,
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_HTTPHEADER => [
-                    "Authorization: Bearer {$auth['access_token']}",
-                    "Content-Type: application/json",
+                    'Authorization: Bearer ' . $auth['access_token'],
+                    'Content-Type: application/json',
                 ],
                 CURLOPT_POSTFIELDS => json_encode($payload),
             ]);
 
             $response = curl_exec($ch);
+
+            if ($response === false) {
+
+                $error = curl_error($ch);
+
+                curl_close($ch);
+
+                Log::error('FCM CURL Error', [
+                    'topic' => $topic,
+                    'error' => $error,
+                ]);
+
+                return false;
+            }
+
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
             curl_close($ch);
 
             Log::info('FCM TOPIC RESPONSE', [
                 'topic' => $topic,
-                'http'  => $httpCode,
-                'resp'  => $response,
+                'title' => $title,
+                'label' => $label,
+                'http' => $httpCode,
+                'response' => $response,
             ]);
 
             return $httpCode === 200;
+
+        } catch (\Throwable $e) {
+
+            Log::error('FCM Topic Notification Failed', [
+                'topic' => $topic,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
         }
+    }
+
+    /**
+     * Base64 URL encode.
+     */
+    private static function base64UrlEncode(string $data): string
+    {
+        return rtrim(
+            strtr(
+                base64_encode($data),
+                '+/',
+                '-_'
+            ),
+            '='
+        );
+    }
 }

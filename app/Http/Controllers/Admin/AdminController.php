@@ -17,7 +17,6 @@ use App\Http\Controllers\Controller;
 use URL;
 use Exception;
 
-
 class AdminController extends Controller
 {
     public function dashboard()

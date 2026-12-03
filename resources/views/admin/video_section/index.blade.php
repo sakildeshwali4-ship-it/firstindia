@@ -552,7 +552,9 @@
                               if(resp.result[i].type_id == 15) {
                                    var typeHideClass = 'hide';
                               }
-                              if (resp.result[i].video_type == 1) {
+                              if (resp.result[i].video_type == 0) {
+                                   var Video_Type = "Web Series";
+                              } else if (resp.result[i].video_type == 1) {
                                    var Video_Type = "Video";
                               } else if (resp.result[i].video_type == 2) {
                                    var Video_Type = "Show";
@@ -589,7 +591,7 @@
                                                   '<div class="col-md-2 '+typeHideClass+'">' +
                                                        '<div class="form-group">' +
                                                             '<label>{{__("Label.Type")}}</label>' +
-                                                            '<input type="text" class="form-control" name="type_id" id="type_id" value="' +resp.result[i].type.name + '" style="width:100%!important;" readonly/>' +
+                                                            '<input type="text" class="form-control" name="type_id" id="type_id" value="' +(resp.result[i].type ? resp.result[i].type.name : "N/A") + '" style="width:100%!important;" readonly/>' +
                                                        '</div>' +
                                                   '</div>' +
                                                   '<div class="col-md-2">' +
@@ -649,7 +651,9 @@
 
                          for (var i = 0; i < resp.result.length; i++) {
 							 //console.log(resp.result[i]);
-                              if (resp.result[i].video_type == 1) {
+                              if (resp.result[i].video_type == 0) {
+                                   var Video_Type = "Web Series";
+                              } else if (resp.result[i].video_type == 1) {
                                    var Video_Type = "Video";
                               } else if (resp.result[i].video_type == 2) {
                                    var Video_Type = "Show";
@@ -687,7 +691,7 @@
                                                        '<div class="col-md-2">' +
                                                             '<div class="form-group">' +
                                                                  '<label>{{__("Label.Type")}}</label>' +
-                                                                 '<input type="text" class="form-control" name="type_id" id="type_id" value="' + resp.result[i].type.name + '" style="width:100%!important;" readonly/>' +
+                                                                 '<input type="text" class="form-control" name="type_id" id="type_id" value="' + (resp.result[i].type ? resp.result[i].type.name : "N/A") + '" style="width:100%!important;" readonly/>' +
                                                             '</div>' +
                                                        '</div>' +
                                                        '<div class="col-md-2">' +
@@ -739,7 +743,7 @@
                                                        '<div class="col-md-2">' +
                                                             '<div class="form-group">' +
                                                                  '<label>{{__("Label.Type")}}</label>' +
-                                                                 '<input type="text" class="form-control" name="type_id" id="type_id" value="' +resp.result[i].type.name + '" style="width:100%!important;" readonly/>' +
+                                                                 '<input type="text" class="form-control" name="type_id" id="type_id" value="' +(resp.result[i].type ? resp.result[i].type.name : "N/A") + '" style="width:100%!important;" readonly/>' +
                                                             '</div>' +
                                                        '</div>' +
                                                        '<div class="col-md-2">' +
@@ -791,7 +795,7 @@
                                    });
                               } else {
                                    $(".type_id" + i).val(resp.result[i].type.id);
-                                   // $(".type_id"+i).attr("placeholder", resp.result[i].type.name);
+                                   // $(".type_id"+i).attr("placeholder", (resp.result[i].type ? resp.result[i].type.name : "N/A"));
                               }
                          }
                     },

@@ -148,29 +148,23 @@ class TypeController extends Controller
     {
         try {
             $data = Type::where('id', $id)->first();
-            $Video = Video::where('type_id', $data->id)->first();
-            $TVShow = TVShow::where('type_id', $data->id)->first();
-            $App_Section = App_Section::where('type_id', $data->id)->first();
-            $Banner = Banner::where('type_id', $data->id)->first();
-            $Channel_Section = Channel_Section::where('type_id', $data->id)->first();
-            $RentVideo = RentVideo::where('type_id', $data->id)->first();
+            if (!$data) {
+                return back()->with('error', 'Type not found.');
+            }
 
-            if ($Video) {
-                return back()->with('error', "This Type is used on some other table so you can not remove it.");
-            } elseif ($TVShow) {
-                return back()->with('error', "This Type is used on some other table so you can not remove it.");
-            } elseif ($App_Section) {
-                return back()->with('error', "This Type is used on some other table so you can not remove it.");
-            } elseif ($Banner) {
-                return back()->with('error', "This Type is used on some other table so you can not remove it.");
-            } elseif ($Channel_Section) {
-                return back()->with('error', "This Type is used on some other table so you can not remove it.");
-            } elseif ($RentVideo) {
-                return back()->with('error', "This Type is used on some other table so you can not remove it.");
-            } else {
-                if ($data->delete()) {
-                    return redirect()->route('type')->with('success', __('Label.Data Delete Successfully'));
+            $usedTables = [];
+            foreach ([Video::class, TVShow::class, App_Section::class, Banner::class, Channel_Section::class, RentVideo::class] as $model) {
+                if ($model::where('type_id', $data->id)->exists()) {
+                    $usedTables[] = (new $model)->getTable();
                 }
+            }
+
+            if (!empty($usedTables)) {
+                return back()->with('error', 'Cannot delete this Type. It is used in these tables: ' . implode(', ', $usedTables) . '. Remove the related records first.');
+            }
+
+            if ($data->delete()) {
+                return redirect()->route('type')->with('success', __('Label.Data Delete Successfully'));
             }
         } catch (Exception $e) {
             return response()->json(array('status' => 400, 'errors' => $e->getMessage()));

@@ -48,6 +48,11 @@
             </div>
         </form>
 
+        <form action="{{ route('deleteSelectedVideos') }}" method="POST" id="bulkDeleteVideosForm">
+            @csrf
+            @foreach ($queryArray as $queryKey => $queryValue)
+                <input type="hidden" name="{{ $queryKey }}" value="{{ $queryValue }}">
+            @endforeach
         <div class="row">
             <div class="col-12 col-sm-6 col-md-4 col-xl-3">
                 <a href="{{ route('videoAdd') }}" class="add-video-btn">
@@ -56,10 +61,20 @@
                 </a>
             </div>
 
+            <div class="col-12 mb-3 d-flex align-items-center">
+                <button type="submit" class="btn btn-danger" id="deleteSelectedVideosButton" disabled>
+                    <i class="fa-solid fa-trash-can"></i> Delete Selected
+                </button>
+                <span class="ml-3" id="selectedVideosCount">0 selected</span>
+            </div>
+
             @foreach ($result as $key => $value)
             <div class="col-12 col-sm-6 col-md-4 col-xl-3">
                 <div class="card video-card">
                     <div class="position-relative">
+                        <label class="video-select-label" style="position:absolute; z-index:2; top:10px; right:10px; background:#fff; padding:5px 8px; border-radius:4px;">
+                            <input type="checkbox" class="video-select-checkbox" name="video_ids[]" value="{{ $value->id }}" aria-label="Select {{ $value->name }}">
+                        </label>
 
                         @if($value->is_premium == 1)
                             <div class="ribbon ribbon-top-left"><span>Premium</span></div>
@@ -121,6 +136,9 @@
             </div>
             @endforeach
 
+        </div>
+        </form>
+
             <div class="modal fade" id="videoModal" data-backdrop="static" tabindex="-1" role="dialog" aria-labelledby="myModalLabel" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered modal-lg">
                     <div class="modal-content">
@@ -148,6 +166,25 @@
 @section('pagescript')
     <script>
         $(function() {
+            function updateSelectedVideos() {
+                var selectedCount = $('.video-select-checkbox:checked').length;
+                $('#deleteSelectedVideosButton').prop('disabled', selectedCount === 0);
+                $('#selectedVideosCount').text(selectedCount + ' selected');
+            }
+
+            $('.video-select-checkbox').on('change', updateSelectedVideos);
+
+            $('#bulkDeleteVideosForm').on('submit', function(event) {
+                if ($('.video-select-checkbox:checked').length === 0) {
+                    event.preventDefault();
+                    return;
+                }
+
+                if (!confirm('Are you sure you want to delete the selected videos?')) {
+                    event.preventDefault();
+                }
+            });
+
             $(".video").click(function() {
                 var theModal = $(this).data("target"),
                     videoSRC = $(this).attr("data-video"),
